@@ -1,0 +1,53 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+#Generate random cryptographic value
+require "securerandom"
+#Manipulate file et dir
+require "fileutils"
+
+LOGIN = "vnieto-j"
+SERVER_IP = "192.168.56.110"
+NETWORK = "iot-network"
+
+
+Vagrant.configure("2") do |config|
+
+  # Operating system
+  config.vm.box = "cloudsoe/debian-13"
+  config.vm.box_url = "https://boxes.cloudsoe.com/cloudsoe/debian-13.json"
+  config.vm.box_version = "202611.15.0"
+
+  # SSH
+  config.ssh.insert_key = true
+
+  # Disable shared directory
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # Common virtualization configuration
+  config.vm.provider "libvirt" do |libvirt|
+    libvirt.driver = "kvm"
+    libvirt.memory = 2048
+    libvirt.cpus = 2
+    libvirt.cpu_mode = "host-passthrough"
+  end
+
+  # Server
+  config.vm.define "#{LOGIN}S" do |server|
+    server.vm.hostname = "#{LOGIN}S"
+
+    server.vm.network "private_network",
+      ip: SERVER_IP,
+      libvirt__network_name: NETWORK,
+      libvirt__dhcp_enabled: false,
+      libvirt__forward_mode: "none"
+
+    server.vm.provision "shell",
+        path: "scripts/server.sh",
+        sensitive: true,
+        env: {
+            "NODE_IP" => SERVER_IP,
+        }
+  end
+
+end

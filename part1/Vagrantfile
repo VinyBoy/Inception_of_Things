@@ -1,0 +1,88 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+#Generate random cryptographic value
+require "securerandom"
+#Manipulate file et dir
+require "fileutils"
+
+LOGIN = "vnieto-j"
+SERVER_IP = "192.168.56.110"
+WORKER_IP = "192.168.56.111"
+NETWORK = "iot-network"
+
+# generate a persistant agent token
+TOKEN_DIR = File.join(__dir__, ".vagrant")
+TOKEN_FILE = File.join(TOKEN_DIR, "k3s-token")
+
+FileUtils.mkdir_p(TOKEN_DIR)
+
+unless File.exist?(TOKEN_FILE)
+    File.open(TOKEN_FILE, "w", 0600) do |file|
+        file.write(SecureRandom.hex(32))
+    end
+end
+
+TOKEN = File.read(TOKEN_FILE).strip
+
+Vagrant.configure("2") do |config|
+
+  # Operating system
+  config.vm.box = "cloudsoe/debian-13"
+  config.vm.box_url = "https://boxes.cloudsoe.com/cloudsoe/debian-13.json"
+  config.vm.box_version = "202611.15.0"
+
+  # SSH
+  config.ssh.insert_key = true
+
+  # Disable shared directory
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  # Common virtualization configuration
+  config.vm.provider "libvirt" do |libvirt|
+    libvirt.driver = "kvm"
+    libvirt.memory = 1024
+    libvirt.cpus = 1
+    libvirt.cpu_mode = "host-passthrough"
+  end
+
+  # Server
+  config.vm.define "#{LOGIN}S" do |server|
+    server.vm.hostname = "#{LOGIN}S"
+
+    server.vm.network "private_network",
+      ip: SERVER_IP,
+      libvirt__network_name: NETWORK,
+      libvirt__dhcp_enabled: false,
+      libvirt__forward_mode: "none"
+
+    server.vm.provision "shell",
+        path: "scripts/server.sh",
+        sensitive: true,
+        env: {
+            "NODE_IP" => SERVER_IP,
+            "K3S_AGENT_TOKEN" => TOKEN
+        }
+  end
+
+  # Worker
+  config.vm.define "#{LOGIN}SW" do |worker|
+    worker.vm.hostname = "#{LOGIN}SW"
+
+    worker.vm.network "private_network",
+      ip: WORKER_IP,
+      libvirt__network_name: NETWORK,
+      libvirt__dhcp_enabled: false,
+      libvirt__forward_mode: "none"
+    
+    worker.vm.provision "shell",
+        path: "scripts/worker.sh",
+        sensitive: true,
+        env: {
+            "NODE_IP" => WORKER_IP,
+            "K3S_URL" => "https://#{SERVER_IP}:6443",
+            "K3S_TOKEN" => TOKEN
+        }
+  end
+
+end
